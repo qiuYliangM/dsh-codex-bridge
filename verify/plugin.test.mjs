@@ -10,7 +10,7 @@ import { createMcpHttp } from '../src/mcp-http.js'
 import { withCodex } from '../src/codex-client.js'
 import { configureCodex, registrationLocation, registrationSecret } from '../src/codex-registration.js'
 import { migrateLegacyPatch } from '../src/legacy-migration.js'
-import { localOrigin, mountPlugin } from '../src/plugin-runtime.js'
+import { gatewayUrl, localOrigin, mountPlugin } from '../src/plugin-runtime.js'
 
 function temporary(t, beforeCleanup) {
   const directory = realpathSync.native(mkdtempSync(join(tmpdir(), 'bridge plugin ')))
@@ -175,7 +175,7 @@ async function httpFixture(t, options = {}) {
   const init = async () => {
     const response = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })
     assert.equal(response.status, 200)
-    assert.equal((await response.json()).result.serverInfo.version, '0.5.3')
+    assert.equal((await response.json()).result.serverInfo.version, '0.6.1')
     return response.headers.get('mcp-session-id')
   }
   return { post, init, origin, token, transport }
@@ -259,7 +259,8 @@ test('one plugin enable configures MCP and all tools; disable and reinstall rele
   const options = { register: args => configureCodex({ ...args, rpc }) }
   const stop = async () => { for (const effect of effects.splice(0).reverse()) await effect() }
   await mountPlugin(ctx, { codexHome: home }, value => value, options)
-  assert.equal(tools.size, 12); assert.equal(routes.size, 1)
+  assert.equal(tools.size, 14); assert.equal(routes.size, 1)
+  assert.equal(routes.get("/peerbridge/peerbridge/mcp").auth, "anonymous")
   await assert.rejects(tools.get('peer_send').execute({ workspace: 'unused', session: 'unused', text: 'test', sourceSession: 'other-session' }, {
     agent: { session: { id: 'host-session' } }, signal: new AbortController().signal,
   }), { code: 'SOURCE_SESSION_MISMATCH' })
@@ -267,7 +268,7 @@ test('one plugin enable configures MCP and all tools; disable and reinstall rele
   await stop()
   assert.equal(tools.size, 0); assert.equal(routes.size, 0); assert.equal(state.servers.peerbridge, undefined)
   await mountPlugin(ctx, { codexHome: home }, value => value, options)
-  assert.equal(tools.size, 12)
+  assert.equal(tools.size, 14)
 })
 
 test('real Codex config writer preserves TOML comments and other MCP entries in an isolated home', { skip: !process.env.PEERBRIDGE_TEST_CODEX_BIN }, async t => {
@@ -304,4 +305,23 @@ test('real Codex automatically supplies distinct per-thread HTTP MCP context wit
     assert.ok(sent[0].includes(`会话 ${first}`)); assert.ok(sent[1].includes(`会话 ${second}`))
     assert.ok(!sent[0].includes(second)); assert.ok(!sent[1].includes(first))
   })
+})
+
+test('DSH gateway uses legacy login or same-origin root token entries on 0.3', () => {
+  const origin = 'http://127.0.0.1:3080'
+  const legacy = { connection: { authenticatedUrl: base => base + '/?token=legacy' } }
+  assert.equal(gatewayUrl(legacy, origin), origin + '/?token=legacy')
+  const entries = ['invalid', 'http://localhost:3081/?token=other', origin + '/app?token=nested', origin + '/']
+  const ctx = {
+    connection: {}, webServer: {},
+    emit(server, event, base, result) {
+      assert.equal(server, ctx.webServer)
+      assert.equal(event, 'webserver/entry-url')
+      assert.equal(base, origin + '/')
+      result.push(...entries.map(url => ({ url })))
+    },
+  }
+  assert.throws(() => gatewayUrl(ctx, origin), /登录入口/)
+  entries.push(origin + '/?token=current')
+  assert.equal(gatewayUrl(ctx, origin), entries.at(-1))
 })

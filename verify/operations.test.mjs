@@ -493,7 +493,23 @@ test('actual Codex creates, lists, renames, archives and restores an empty sessi
   const adapter = new CodexAdapter()
   const created = await adapter.createWorkspace({ path: join(directory, 'project'), createDirectory: true, title: 'Isolated test project' })
   assert.equal((await adapter.createWorkspace({ path: created.workspace.path })).created, false)
-  const session = await adapter.createSession(created.workspace, { title: 'Empty test session' })
+  const { models } = await runTool('codex', 'peer_models', {}, { adapter })
+  const chosen = models.find(item => !item.isDefault && item.supportedReasoningEfforts.length >= 2)
+  assert.ok(chosen)
+  const [first, second] = chosen.supportedReasoningEfforts
+  const session = await adapter.createSession(created.workspace, { model: chosen.model, reasoningEffort: first })
+  const saved = (await adapter.sessions())[0]
+  assert.equal(saved.model, chosen.model)
+  assert.equal(saved.reasoningEffort, first)
+  await runTool('codex', 'peer_set_model', { workspace: created.workspace.workspaceId, session: session.sessionId, reasoningEffort: second }, { adapter })
+  const updated = (await adapter.sessions())[0]
+  assert.equal(updated.model, chosen.model)
+  assert.equal(updated.reasoningEffort, second)
+  const other = models.find(item => item.isDefault)
+  await adapter.setModel(updated, { model: other.model })
+  const switched = (await adapter.sessions())[0]
+  assert.equal(switched.model, other.model)
+  assert.equal(switched.reasoningEffort, other.defaultReasoningEffort)
   assert.equal((await adapter.sessions())[0].sessionId, session.sessionId)
   assert.equal((await adapter.sessions())[0].workspaceId, created.workspace.workspaceId)
   await adapter.renameSession(session.sessionId, 'Renamed test session')
@@ -505,6 +521,22 @@ test('actual Codex creates, lists, renames, archives and restores an empty sessi
   assert.equal((await adapter.sessions({ archived: true }))[0].sessionId, session.sessionId)
   await adapter.archiveSession(session.sessionId, false)
   assert.equal((await adapter.sessions())[0].sessionId, session.sessionId)
+  const plain = await adapter.createSession(created.workspace, {})
+  const findPlain = async () => (await adapter.sessions()).find(item => item.sessionId === plain.sessionId)
+  assert.ok(plain.model)
+  assert.equal((await findPlain()).model, plain.model)
+  const effort = models.find(item => item.model === plain.model).supportedReasoningEfforts.at(-1)
+  await adapter.setModel(plain, { reasoningEffort: effort })
+  assert.equal((await findPlain()).reasoningEffort, effort)
+  const untouched = (await adapter.sessions()).find(item => item.sessionId === session.sessionId)
+  assert.equal(untouched.reasoningEffort, switched.reasoningEffort)
+  adapter.rememberSession = () => { throw new Error('index unavailable') }
+  const failure = await adapter.createSession(created.workspace, { model: chosen.model }).catch(error => error)
+  assert.equal(failure.code, 'SESSION_CREATED_INDEX_FAILED')
+  const threadId = failure.details.session.sessionId
+  const { thread } = await adapter.rpc(client => client.call('thread/read', { threadId, includeTurns: false }))
+  assert.equal(thread.model, chosen.model)
+  assert.equal(thread.name, failure.details.session.title)
 })
 
 test('actual DSH gateway uses explicit targets for create, rename, archive and restore', {
@@ -548,4 +580,62 @@ test('actual DSH gateway uses explicit targets for create, rename, archive and r
   await operations.execute('peer_archive_session', { ...target, archived: false })
   assert.equal((await operations.target(target)).sessionId, session.sessionId)
   await assert.rejects(operations.target({}), /workspace/)
+})
+
+test('Codex model catalog paginates, filters hidden entries and rejects invalid selections before creation', async () => {
+  const adapter = new CodexAdapter()
+  const option = { model: 'visible', defaultReasoningEffort: 'low', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] }
+  adapter.rpc = run => run({ async call(method, params) {
+    assert.equal(method, 'model/list')
+    return params.cursor === 'next' ? { data: [option] } : { data: [{ ...option, hidden: true, model: 'hidden' }], nextCursor: 'next' }
+  } })
+  assert.deepEqual((await adapter.models()).map(item => item.model), ['visible'])
+  await assert.rejects(adapter.createSession({}, { model: 'hidden' }), /peer_models/)
+  await assert.rejects(adapter.createSession({}, { model: 'visible', reasoningEffort: 'max' }), /不支持/)
+  await assert.rejects(runTool('dsh', 'peer_models'), /unknown tool/)
+  await assert.rejects(runTool('dsh', 'peer_create_session', { workspace: 'w', model: 'visible' }), /未知参数/)
+})
+
+test('model changes reject missing choices, changed projects, running sessions and pending work before resume', async () => {
+  const adapter = new CodexAdapter()
+  const target = { workspaceId: 'w', sessionId: 's' }
+  const thread = { projectId: 'other', model: 'm' }
+  adapter.rpc = run => run({ async call(method) {
+    if (method === 'thread/read') return { thread }
+    if (method === 'model/list') return { data: [{ model: 'm', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] }] }
+    if (method === 'thread/queue/list') return { data: [{}] }
+    assert.fail(method)
+  } })
+  await assert.rejects(runTool('codex', 'peer_set_model', { workspace: 'w', session: 's' }, { adapter }), /请指定/)
+  const args = { reasoningEffort: 'low' }
+  await assert.rejects(adapter.setModel(target, args), /工程/)
+  thread.projectId = 'w'
+  await assert.rejects(adapter.setModel({ ...target, running: true }, args), /运行中/)
+  await assert.rejects(adapter.setModel(target, args), /待处理/)
+  thread.model = null
+  await assert.rejects(adapter.setModel(target, args), /同时指定/)
+})
+
+test('revalidate the session after resume before saving model settings', async () => {
+  for (const change of ['model', 'queue', 'identity', 'project', 'active']) {
+    const adapter = new CodexAdapter()
+    const thread = { id: 's', projectId: 'w', model: 'original' }
+    let resumed = false
+    const writes = []
+    adapter.rpc = run => run({ async call(method, params) {
+      if (method === 'thread/read') return { thread }
+      if (method === 'model/list') return { data: [{ model: 'original', supportedReasoningEfforts: [{ reasoningEffort: 'high' }] }] }
+      if (method === 'thread/queue/list') return { data: resumed && change === 'queue' ? [{}] : [] }
+      if (method === 'thread/resume') {
+        resumed = true
+        const changes = { identity: { id: 'other' }, project: { projectId: 'other' }, active: { status: { type: 'active' } } }
+        return { model: change === 'model' ? 'new' : thread.model, thread: { ...thread, ...changes[change] } }
+      }
+      writes.push([method, params])
+      return {}
+    } })
+    await assert.rejects(adapter.setModel({ sessionId: 's', workspaceId: 'w' }, { reasoningEffort: 'high' }))
+    assert.equal(resumed, true)
+    assert.deepEqual(writes, [], change)
+  }
 })

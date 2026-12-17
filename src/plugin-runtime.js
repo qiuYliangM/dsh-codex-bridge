@@ -7,7 +7,7 @@ import { configureCodex, leaseCodexRegistration, registrationSecret } from './co
 import { migrateLegacyPatch } from './legacy-migration.js'
 import { createMcpHttp } from './mcp-http.js'
 import { readConfig } from './state.js'
-import { cleanupExpiredQuestions, runTool, toolDefinitions } from './tools.js'
+import { cleanupExpiredQuestions, runTool, codexTools } from './tools.js'
 
 const skippedLegacy = new Set()
 
@@ -22,6 +22,19 @@ export function localOrigin(webServer) {
     throw new Error('当前插件要求 DSH 使用本机回环 HTTP 监听；其他网络绑定或 TLS 尚未支持，未注册 Codex 接入口')
   }
   return origin
+}
+
+export function gatewayUrl(ctx, origin) {
+  if (typeof ctx.connection.authenticatedUrl === 'function') return ctx.connection.authenticatedUrl(origin)
+  // DSH 0.3 lets authentication providers contribute Web entry URLs.
+  const entries = []
+  ctx.emit(ctx.webServer, 'webserver/entry-url', origin + '/', entries)
+  for (const entry of entries) {
+    if (!URL.canParse(entry.url)) continue
+    const url = new URL(entry.url)
+    if (url.origin === origin && url.pathname === '/' && url.searchParams.get('token')?.trim()) return url.href
+  }
+  throw new Error('DSH 未提供当前 Web 服务的本机 token 登录入口')
 }
 
 export async function mountPlugin(ctx, config, defineTool, { register = configureCodex } = {}) {
@@ -74,9 +87,10 @@ export async function mountPlugin(ctx, config, defineTool, { register = configur
       const token = await registrationSecret(options)
       const path = `/peerbridge/${serverName}/mcp`
       transport = createMcpHttp({ token, origin, signal: lifetime.signal,
-        adapter: signal => new DshAdapter({ signal, url: ctx.connection.authenticatedUrl(origin) }),
+        adapter: signal => new DshAdapter({ signal, url: gatewayUrl(ctx, origin) }),
       })
-      unregister = ctx.webServer.register({ kind: 'exact', path, handler: transport.handler })
+      // DSH 0.3 defaults to browser authentication. This exact route enforces its own loopback and Bearer checks.
+      unregister = ctx.webServer.register({ kind: 'exact', path, auth: 'anonymous', handler: transport.handler })
       // HMR tears down the former tools after the owned profile block changes.
       // Startup-only profiles need one restart when migrating the old plugin.
       for (let i = 0; ; i++) {
@@ -85,7 +99,7 @@ export async function mountPlugin(ctx, config, defineTool, { register = configur
         if (!ctx.get('hmr') || i >= 150) throw new Error('旧版 PeerBridge 仍在运行；迁移已写入，请重启 DSH 完成切换')
         await delay(100, undefined, { signal: lifetime.signal })
       }
-      for (const tool of toolDefinitions) {
+      for (const tool of codexTools) {
         tools.push(ctx.tools.register(defineTool({ ...tool,
           output: { schema: { type: 'json' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
           async execute(args, exec) {

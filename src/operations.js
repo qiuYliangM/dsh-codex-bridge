@@ -72,7 +72,7 @@ export class PeerOperations {
     switch (name) {
       case 'peer_status': return {
         peer: this.peer, connected: true, routing: 'explicit',
-        capabilities: [...operationTools.map(tool => tool[0]), 'peer_send', 'peer_ask', 'peer_answer', 'peer_events'],
+        capabilities: [...(this.peer === 'codex' ? ['peer_models', 'peer_set_model'] : []), ...operationTools.map(tool => tool[0]), 'peer_send', 'peer_ask', 'peer_answer', 'peer_events'],
         workspaces: (await this.adapter.workspaces()).length,
       }
       case 'peer_workspaces': return { workspaces: await this.adapter.workspaces() }

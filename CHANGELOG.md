@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.1 — 2026-12-17
+
+Renamed the plugin to PeerBridge with localized DSH display names. The package name, plugin ID and MCP registration are unchanged.
+
+Persists the effective default model on new Codex sessions even if local indexing fails. Effort-only changes no longer overwrite model choices. Rechecks the queue and model after resume.
+
+## 0.6.0 — 2026-12-17
+
+Adds Codex model discovery and per-session model and reasoning settings to DSH. Persists empty sessions with a generated name when none is supplied. Keeps the reverse MCP tool set unchanged.
+
+## 0.5.4 — 2026-12-17
+
+Supports DSH 0.3 starting with 0.3.0-rc.1. Uses the Web entry URL event on new hosts and retains the 0.2 login API. The exact MCP route authenticates local Codex requests with its own Bearer token independently of browser login.
+
 ## 0.5.3 — 2026-11-27
 
 Distinguishes Codex backend session creation and bridge-only empty-session discovery from native-list and live UI visibility. Preserves created IDs when the visibility check fails and provides a local desktop link when available. After queue acceptance, requests the matching desktop's background wake route so a cold thread can consume its queued message. Failed or unavailable wake retains the original acceptance receipt and warns against resending; a launch request is never reported as confirmed delivery.

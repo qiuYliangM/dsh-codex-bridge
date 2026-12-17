@@ -25,6 +25,20 @@ export const toolDefinitions = [
   } : {}) },
 }))
 
+const selection = {
+  model: { type: 'string', description: 'Exact Codex model from peer_models. Changing model defaults to its recommended effort.' },
+  reasoningEffort: { type: 'string', description: 'One of the model’s supportedReasoningEfforts from peer_models.' },
+}
+
+// Only the DSH-facing tools target Codex. Keep the reverse MCP schema unchanged.
+export const codexTools = [
+  ...toolDefinitions.map(tool => tool.name === 'peer_create_session'
+    ? { ...tool, parameters: { ...tool.parameters, ...selection } } : tool),
+  { name: 'peer_models', description: 'List available Codex models, defaults and supported reasoning efforts. See peer_sessions for saved settings.', parameters: {} },
+  { name: 'peer_set_model', description: 'Set model and/or reasoning effort for future turns of one idle Codex session. No prompt is sent. Reload an already open client to pick up saved settings.',
+    parameters: { workspace: workspaceParameter, session: sessionParameter, ...selection } },
+]
+
 function timeline(side, kind, data, sessionId) {
   try {
     mkdirSync(dataDir(), { recursive: true, mode: 0o700 })
@@ -57,7 +71,7 @@ export function cleanupExpiredQuestions(now = Date.now()) {
 
 export async function runTool(peer, name, args = {}, { sourceSession, sourceSessionLocked = false, signal, adapter } = {}) {
   signal?.throwIfAborted()
-  const definition = toolDefinitions.find(tool => tool.name === name)
+  const definition = (peer === 'codex' ? codexTools : toolDefinitions).find(tool => tool.name === name)
   if (!definition) throw new Error(`unknown tool: ${name}`)
   if (args === null || typeof args !== 'object' || Array.isArray(args)) throw new Error('工具参数必须是对象')
   for (const [key, value] of Object.entries(args)) {
@@ -75,6 +89,12 @@ export async function runTool(peer, name, args = {}, { sourceSession, sourceSess
   try { cleanupExpiredQuestions() } catch { /* Stale observation state must not block unrelated peer operations. */ }
   const operations = new PeerOperations(peer, { sourceSession, signal, adapter })
   const side = peer === 'dsh' ? 'codex' : 'dsh'
+  if (name === 'peer_models') return { models: await operations.adapter.models() }
+  if (name === 'peer_set_model') {
+    if (args.model === undefined && args.reasoningEffort === undefined) throw new Error('请指定 model 或 reasoningEffort')
+    const target = await operations.target(args)
+    return operations.adapter.setModel(target, args)
+  }
   if (operationTools.some(tool => tool[0] === name)) {
     const result = await operations.execute(name, args)
     if (!['peer_status', 'peer_workspaces', 'peer_sessions'].includes(name)) timeline(side, name, result, sourceSession)

@@ -1,6 +1,6 @@
 import { runTool, toolDefinitions } from './tools.js'
 
-export const VERSION = '0.5.3'
+export const VERSION = '0.6.1'
 const versions = new Set(['2025-03-26', '2025-06-18', '2025-11-25'])
 
 export function toolSchema(parameters) {
@@ -29,7 +29,7 @@ export async function dispatchMcp(method, params = {}, { signal, sourceSession, 
     case 'initialize': return {
       protocolVersion: versions.has(params.protocolVersion) ? params.protocolVersion : '2025-06-18',
       capabilities: { tools: {} },
-      serverInfo: { name: 'peerbridge-codex-bridge', title: 'Codex DeepSeek Bridge', version: VERSION },
+      serverInfo: { name: 'peerbridge-codex-bridge', title: 'PeerBridge — DeepSeek & Codex', version: VERSION },
     }
     case 'ping': return {}
     case 'tools/list': return { tools: toolDefinitions.map(tool => ({

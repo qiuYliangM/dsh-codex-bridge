@@ -11,7 +11,7 @@ const manifest = JSON.parse(readFileSync(join(root, 'dist/plugin-manifest.json')
 const tarball = join(root, 'dist', manifest.filename)
 assert.equal(createHash('sha256').update(readFileSync(tarball)).digest('hex'), manifest.sha256)
 const files = new Set(manifest.files.map(file => file.path))
-for (const path of ['package.json', 'cordis.patch.yml', 'LICENSE', 'README.md', 'src/index.js', 'src/plugin-runtime.js', 'src/mcp-http.js', 'src/codex-registration.js', 'src/adapters.js', 'scripts/cleanup.mjs', 'vendor/ws/LICENSE']) assert.ok(files.has(path), `Missing plugin file: ${path}`)
+for (const path of ['package.json', 'locale/zh.json', 'locale/en.json', 'cordis.patch.yml', 'LICENSE', 'README.md', 'src/index.js', 'src/plugin-runtime.js', 'src/mcp-http.js', 'src/codex-registration.js', 'src/adapters.js', 'scripts/cleanup.mjs', 'vendor/ws/LICENSE']) assert.ok(files.has(path), `Missing plugin file: ${path}`)
 for (const path of files) assert.ok(!/(^|\/)(node_modules|\.git|\.peerbridge|\.env|logs)(\/|$)|\.(log|deb|exe|pkg)$/.test(path), `Unexpected file: ${path}`)
 const temporary = mkdtempSync(join(tmpdir(), 'bridge bundle '))
 try {

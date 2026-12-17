@@ -184,6 +184,7 @@ test('index write failure after a successful Codex creation retains the exact cr
   const calls = []
   adapter.rpc = run => run({ async call(method) {
     calls.push(method)
+    if (method === 'thread/name/set') return {}
     assert.equal(method, 'thread/start')
     return { thread: { id: 'already-created', projectId: 'workspace', cwd: '/project' } }
   } })
@@ -196,6 +197,6 @@ test('index write failure after a successful Codex creation retains the exact cr
     assert.match(error.message, /already-created.*请勿重复创建/)
     return true
   })
-  assert.deepEqual(calls, ['thread/start'])
+  assert.deepEqual(calls, ['thread/start', 'thread/name/set'])
   assert.equal(readFileSync(join(directory, 'codex-sessions'), 'utf8'), 'cannot create a directory here')
 })

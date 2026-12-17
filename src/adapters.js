@@ -28,6 +28,7 @@ function codexWorkspace(value, snapshot = readDesktopProjects()) {
 
 function codexSession(value) {
   return {
+    model: value.model, reasoningEffort: value.reasoningEffort,
     sessionId: value.id, workspaceId: value.projectId, cwd: value.cwd,
     title: value.name || value.preview, updatedAt: value.updatedAt,
     running: value.status?.type === 'active',
@@ -122,6 +123,43 @@ export class DshAdapter {
   }
 }
 
+async function models(client) {
+  const catalog = await pages(client, 'model/list', { includeHidden: false })
+  return catalog.filter(item => !item.hidden).map(item => ({
+    model: item.model, displayName: item.displayName, isDefault: item.isDefault,
+    defaultReasoningEffort: item.defaultReasoningEffort,
+    supportedReasoningEfforts: item.supportedReasoningEfforts.map(option => option.reasoningEffort),
+  }))
+}
+
+async function selectModel(client, args, current) {
+  const catalog = await models(client)
+  const id = args.model === undefined ? current : requireText(args.model, 'model')
+  const selected = catalog.find(item => id == null ? item.isDefault : item.model === id)
+  if (!selected) throw new Error('无法确定可用的 Codex 模型，请通过 peer_models 查询并指定 model')
+  const reasoningEffort = args.reasoningEffort === undefined
+    ? selected.defaultReasoningEffort : requireText(args.reasoningEffort, 'reasoningEffort')
+  if (!selected.supportedReasoningEfforts.includes(reasoningEffort)) {
+    throw new Error(`${selected.model} 不支持该推理强度，可选值：${selected.supportedReasoningEfforts.join(', ')}`)
+  }
+  return { model: selected.model, reasoningEffort }
+}
+
+async function requireEmptyQueue(client, threadId) {
+  const queue = await client.call('thread/queue/list', { threadId, limit: 1 })
+  if (queue.data.length) throw new Error('会话有待处理消息，请等待队列清空')
+}
+
+async function saveModel(client, threadId, settings, { effortOnly = false } = {}) {
+  await client.call('thread/settings/update', {
+    threadId, ...(!effortOnly && { model: settings.model }), effort: settings.reasoningEffort,
+  })
+  const { thread } = await client.call('thread/read', { threadId, includeTurns: false })
+  if (thread.id !== threadId || thread.model !== settings.model || (settings.reasoningEffort !== undefined && thread.reasoningEffort !== settings.reasoningEffort)) {
+    throw new Error('未能确认 Codex 会话模型设置，请重新查询 peer_sessions')
+  }
+}
+
 export class CodexAdapter {
   constructor(options = {}) { this.options = options }
   rpc(run) { return withCodex(this.options, run) }
@@ -176,7 +214,7 @@ export class CodexAdapter {
               const result = await client.call('thread/read', { threadId, includeTurns: false })
               items.push(result.thread)
             } catch (error) {
-              if (!/not found|does not exist|no rollout|unknown thread/i.test(error.message)) throw error
+              if (!/not found|thread not loaded|does not exist|no rollout|unknown thread/i.test(error.message)) throw error
             }
           }
         }
@@ -211,26 +249,67 @@ export class CodexAdapter {
     writeJson(join(directory, `${key}.json`), { sessionId })
   }
 
+  models() { return this.rpc(models) }
+
+  async setModel(target, args) {
+    if (target.running) throw new Error('会话运行中，请稍后再设置模型')
+    return this.rpc(async client => {
+      const threadId = target.sessionId
+      const { thread } = await client.call('thread/read', { threadId, includeTurns: false })
+      if (thread.projectId !== target.workspaceId || thread.status?.type === 'active') throw new Error('会话工程已变化或正在运行')
+      if (args.model === undefined && !thread.model) throw new Error('会话未记录模型，请同时指定 model')
+      const settings = await selectModel(client, args, thread.model)
+      await requireEmptyQueue(client, threadId)
+      const resumed = await client.call('thread/resume', { threadId, excludeTurns: true })
+      if (resumed.thread.id !== threadId || resumed.thread.projectId !== target.workspaceId || resumed.thread.status?.type === 'active') {
+        throw new Error('恢复后的会话不匹配或正在运行')
+      }
+      const effortOnly = args.model === undefined
+      if (effortOnly && resumed.model !== settings.model) throw new Error('恢复期间模型已变化，请重新查询 peer_sessions')
+      await requireEmptyQueue(client, threadId)
+      await saveModel(client, threadId, settings, { effortOnly })
+      return { sessionId: threadId, workspaceId: target.workspaceId, ...settings }
+    })
+  }
+
   async createSession(workspace, args) {
     return this.rpc(async client => {
-      const result = await client.call('thread/start', { cwd: workspace.path, projectId: workspace.workspaceId })
+      const settings = args.model !== undefined || args.reasoningEffort !== undefined ? await selectModel(client, args) : null
+      const result = await client.call('thread/start', { cwd: workspace.path, projectId: workspace.workspaceId,
+        ...(settings && { model: settings.model, config: { model_reasoning_effort: settings.reasoningEffort } }),
+      })
       const session = codexSession(result.thread)
-      // Codex omits empty unarchived threads from thread/list; re-read these IDs from the server.
-      try { this.rememberSession(session.sessionId) }
-      catch (error) {
-        throw Object.assign(new Error(`Codex 会话已创建 ${session.sessionId}，但本地空会话索引保存失败: ${error.message}。请勿重复创建；该空会话暂可能不出现在列表中。`), {
+      // A failed local index must not interrupt durable creation on Codex.
+      let indexError
+      try { this.rememberSession(session.sessionId) } catch (error) { indexError = error }
+      // An unnamed empty thread may disappear when the management client exits.
+      const title = args.title || session.title || 'PeerBridge ' + session.sessionId.slice(-8)
+      try {
+        await client.call('thread/name/set', { threadId: session.sessionId, name: title })
+        session.title = title
+        // thread/start reports effective defaults even when no settings were
+        // written to disk. Persist the actual session defaults before disconnecting.
+        const effective = settings ?? (result.model && {
+          model: result.model, reasoningEffort: result.reasoningEffort ?? undefined,
+        })
+        if (effective) {
+          await saveModel(client, session.sessionId, effective)
+          Object.assign(session, effective)
+        }
+      } catch (error) {
+        throw Object.assign(new Error(`会话已创建 ${session.sessionId}，但命名或保存模型失败: ${error.message}。请勿重复创建。`),
+          { code: 'SESSION_SETUP_FAILED', details: { created: true, completed: false, session, indexSaved: !indexError } })
+      }
+      if (indexError) {
+        throw Object.assign(new Error(`Codex 会话已创建 ${session.sessionId}，但本地空会话索引保存失败: ${indexError.message}。请勿重复创建；该空会话暂可能不出现在列表中。`), {
           code: 'SESSION_CREATED_INDEX_FAILED',
           details: { created: true, completed: false, session, indexSaved: false },
         })
       }
-      if (args.title) {
-        try { await client.call('thread/name/set', { threadId: session.sessionId, name: args.title }) }
-        catch (error) { throw new Error(`会话已创建 ${session.sessionId}，但命名失败: ${error.message}`) }
-      }
       let nativeListVisible = null
       try { nativeListVisible = (await pages(client, 'thread/list', { archived: false, modelProviders: [] })).some(item => item.id === session.sessionId) }
       catch { /* Creation succeeded; a failed visibility probe must not invite duplicate creation. */ }
-      return { ...session, title: args.title || session.title, archived: false,
+      return { ...session, title, archived: false,
         desktopSync: this.sessionDesktopStatus(session.sessionId, nativeListVisible),
       }
     })

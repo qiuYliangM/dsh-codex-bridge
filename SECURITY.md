@@ -1,6 +1,6 @@
 # Security and trust boundary
 
-DSH Codex Bridge is a local bridge for two trusted clients running as the same OS user.
+PeerBridge is a local bridge for two trusted clients running as the same OS user.
 It is not a multi-user service, a sandbox, or a cross-host authentication layer.
 
 - The standard plugin exposes MCP only to loopback callers with an exact Host/Origin fence and a private bearer token. Credentials and ownership records are stored under `~/.peerbridge/registrations/`; the owned Codex MCP entry also contains its token. Those files use owner-only POSIX permissions.

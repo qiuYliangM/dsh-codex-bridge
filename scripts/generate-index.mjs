@@ -1,16 +1,22 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '..')
 const commit = process.argv[2]
 if (!/^[a-f0-9]{40}$/.test(commit || '')) throw new Error('Usage: node scripts/generate-index.mjs <audited 40-character commit>')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json')))
-const index = {
-  format: 1,
-  title: { en: 'DSH Codex Bridge', zh: 'DSH Codex Bridge 插件源' },
-  description: { en: 'Maintainer index for the local DSH/Codex bridge.', zh: 'DSH 与 Codex 本机协作桥的维护者插件源。' },
-  plugins: [{ name: pkg.name, title: 'DSH Codex Bridge', description: { en: 'Bidirectional local messaging and explicit project/session management for DSH and Codex.', zh: '仅在 DSH 安装，提供与本机 Codex 的双向消息及显式工程、会话管理。' }, author: 'qiuYliangM', homepage: pkg.homepage, repository: { url: pkg.repository.url.replace(/^git\+/, '').replace(/\.git$/, '') }, versions: [{ version: pkg.version, publishTimestamp: Math.floor(Date.now() / 1000), source: { type: 'git', url: 'https://github.com/qiuYliangM/dsh-codex-bridge', commit }, engines: { dsh: pkg.engines.dsh } }] }],
-}
 const destination = join(root, 'market/index.json')
-mkdirSync(dirname(destination), { recursive: true })
+const index = JSON.parse(readFileSync(destination, 'utf8'))
+const plugin = index.plugins.find(item => item.name === pkg.name)
+const url = pkg.repository.url.replace(/^git\+/, '').replace(/\.git$/, '')
+const locales = ['en', 'zh'].map(lang => [lang, JSON.parse(readFileSync(join(root, 'locale', lang + '.json'))).meta])
+index.title = Object.fromEntries(locales.map(([lang, meta]) => [lang, meta.title]))
+plugin.title = 'PeerBridge — DeepSeek & Codex'
+plugin.description = Object.fromEntries(locales.map(([lang, meta]) => [lang, meta.description]))
+const previous = plugin.versions.find(item => item.version === pkg.version)
+if (previous && previous.source.commit !== commit) throw new Error('Cannot repoint a published version')
+if (!previous) plugin.versions.unshift({
+  version: pkg.version, publishTimestamp: Math.floor(Date.now() / 1000),
+  source: { type: 'git', url, commit }, engines: { dsh: pkg.engines.dsh },
+})
 writeFileSync(destination, JSON.stringify(index, null, 2) + '\n')
 console.log(`Index pins ${pkg.name}@${pkg.version} to ${commit}`)

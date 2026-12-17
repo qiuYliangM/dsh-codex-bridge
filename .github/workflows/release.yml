@@ -35,4 +35,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$RELEASE_TAG" dist/peerbridge-dsh-plugin-*.tgz dist/PLUGIN-SHA256SUMS --verify-tag --title "DSH Codex Bridge $RELEASE_TAG" --generate-notes
+          gh release create "$RELEASE_TAG" dist/peerbridge-dsh-plugin-*.tgz dist/PLUGIN-SHA256SUMS --verify-tag --title "PeerBridge — DeepSeek & Codex $RELEASE_TAG" --generate-notes

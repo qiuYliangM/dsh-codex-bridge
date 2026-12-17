@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
+import { DshAdapter } from '../src/adapters.js'
 import { DshClient } from '../src/dsh-client.js'
 import { withCodex } from '../src/codex-client.js'
 import { cleanupCodexRegistration } from '../src/codex-registration.js'
@@ -46,14 +47,14 @@ writeFileSync(join(env.PEERBRIDGE_HOME, 'config.json'), JSON.stringify({ codexBi
 const manifest = JSON.parse(readFileSync(join(root, 'dist/plugin-manifest.json')))
 const tarball = join(root, 'dist', manifest.filename)
 const fixture = join(work, 'coexist-fixture'); mkdirSync(fixture)
-writeFileSync(join(fixture, 'package.json'), JSON.stringify({ name: 'bridge-coexist-fixture', version: '1.0.0', type: 'module', main: 'index.js', dsh: { manifestVersion: 1, bundle: { patch: './cordis.patch.yml' } }, engines: { dsh: '>=0.2.2-rc.4 <0.3.0-0' }, peerDependencies: { '@deepseek-ai/dsh-tools': '>=0.2.2-rc.4 <0.3.0-0' } }))
+writeFileSync(join(fixture, 'package.json'), JSON.stringify({ name: 'bridge-coexist-fixture', version: '1.0.0', type: 'module', main: 'index.js', dsh: { manifestVersion: 1, bundle: { patch: './cordis.patch.yml' } }, engines: { dsh: '>=0.2.2-rc.4 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0' }, peerDependencies: { '@deepseek-ai/dsh-tools': '>=0.2.2-rc.4 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0' } }))
 writeFileSync(join(fixture, 'cordis.patch.yml'), '- insert:\n    - id: bridge-coexist-fixture\n      name: bridge-coexist-fixture\n')
 writeFileSync(join(fixture, 'index.js'), `import { defineTool } from '@deepseek-ai/dsh-tools'
 export const inject = ['tools', 'webServer']
 export function apply(ctx) {
   return ctx.effect(() => {
     const tool = ctx.tools.register(defineTool({ name: 'unrelated_bridge_probe', description: 'Isolated coexistence test fixture', parameters: {}, output: { schema: { type: 'json' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] }, async execute() { return { ok: true } } }))
-    const route = ctx.webServer.register({ kind: 'exact', path: '/_bridge_coexist_probe', handler(_req, res) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ fixture: !!ctx.tools.get('unrelated_bridge_probe'), bridge: !!ctx.tools.get('peer_send') })) } })
+    const route = ctx.webServer.register({ kind: 'exact', auth: 'anonymous', path: '/_bridge_coexist_probe', handler(_req, res) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ fixture: !!ctx.tools.get('unrelated_bridge_probe'), bridge: !!ctx.tools.get('peer_send'), models: !!ctx.tools.get('peer_models'), select: !!ctx.tools.get('peer_set_model') })) } })
     return () => { route(); tool() }
   })
 }
@@ -61,7 +62,7 @@ export function apply(ctx) {
 async function coexistence(gateway, bridgeEnabled) {
   const result = await fetch(new URL('/_bridge_coexist_probe', gateway))
   assert.equal(result.status, 200)
-  assert.deepEqual(await result.json(), { fixture: true, bridge: bridgeEnabled })
+  assert.deepEqual(await result.json(), { fixture: true, bridge: bridgeEnabled, models: bridgeEnabled, select: bridgeEnabled })
 }
 const execute = promisify(execFile)
 const redact = text => text.replace(/token=[^\s&"'<>]+/g, 'token=REDACTED').replace(/Bearer [A-Za-z0-9_-]+/g, 'Bearer REDACTED')
@@ -117,13 +118,22 @@ try {
   await coexistence(gateway, true)
   const connection = await poll(block)
   assert.equal(existsSync(join(env.PEERBRIDGE_HOME, 'web-url.txt')), false, 'Pure plugin must not require a manually copied gateway token')
+  assert.equal((await fetch(connection.url, { method: 'POST' })).status, 401)
   const init = await fetch(connection.url, { method: 'POST', headers: { ...connection.http_headers, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }) })
   assert.equal(init.status, 200)
   const session = init.headers.get('mcp-session-id')
   const status = await fetch(connection.url, { method: 'POST', headers: { ...connection.http_headers, 'content-type': 'application/json', 'mcp-session-id': session }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'peer_status', arguments: {} } }) })
   const result = await status.json()
-  assert.equal(result.result.isError, false, JSON.stringify(result))
+  assert.equal(result.result?.isError, false, JSON.stringify(result))
   assert.equal(JSON.parse(result.result.content[0].text).peer, 'dsh')
+  const adapter = new DshAdapter({ url: gateway })
+  const workspace = await adapter.createWorkspace({ path: join(work, 'project'), createDirectory: true, title: 'Bridge test' })
+  const created = await adapter.createSession(workspace, { title: 'Bridge session' })
+  await poll(async () => (await adapter.sessions()).some(item =>
+    item.sessionId === created.sessionId && item.workspaceId === workspace.workspaceId))
+  await adapter.archiveSession(created.sessionId, true)
+  await poll(async () => (await adapter.sessions({ archived: true })).some(item => item.sessionId === created.sessionId))
+  await adapter.archiveSession(created.sessionId, false)
   console.log('Real DSH: standard plugin-manager listing and gateway calls through MCP passed.')
   const native = await withCodex({ codexBin: codex, codexHome, timeoutMs: 60000 }, async rpc => {
     const snapshot = await rpc.call('mcpServerStatus/list', { serverName: 'peerbridge' })

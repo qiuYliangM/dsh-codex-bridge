@@ -1,7 +1,7 @@
 {
   "name": "peerbridge-dsh-plugin",
-  "version": "0.5.3",
-  "description": "DSH Codex Bridge：仅在 DSH 安装的双向会话与工程协作插件",
+  "version": "0.6.1",
+  "description": "PeerBridge — DeepSeek & Codex 双向协作桥",
   "type": "module",
   "main": "src/index.js",
   "license": "MIT",
@@ -19,7 +19,7 @@
   ],
   "engines": {
     "node": ">=22.19.0",
-    "dsh": ">=0.2.2-rc.4 <0.3.0-0"
+    "dsh": ">=0.2.2-rc.4 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
   },
   "dsh": {
     "manifestVersion": 1,
@@ -29,11 +29,12 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.1.0",
-    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.4 <0.3.0-0",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.4 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0",
     "@deepseek-ai/schemastery": "^3.19.0"
   },
   "files": [
     "src/",
+    "locale/",
     "vendor/",
     "cordis.patch.yml",
     "scripts/cleanup.mjs",

@@ -3,7 +3,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 import { cleanupCodexRegistration, listCodexRegistrations, registrationLocation } from '../src/codex-registration.js'
 
-const usage = `DSH Codex Bridge cleanup (Node.js 22.19+)
+const usage = `PeerBridge cleanup (Node.js 22.19+)
   node scripts/cleanup.mjs [--directory DIR] [--codex-bin PATH]
       [--codex-home DIR] [--server-name NAME] [--profile-dir DIR] [--apply]
 
