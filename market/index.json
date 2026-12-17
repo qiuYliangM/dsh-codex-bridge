@@ -1,8 +1,8 @@
 {
   "format": 1,
   "title": {
-    "en": "DSH Codex Bridge",
-    "zh": "DSH Codex Bridge 插件源"
+    "en": "PeerBridge — DeepSeek & Codex",
+    "zh": "PeerBridge — DeepSeek & Codex 双向协作桥"
   },
   "description": {
     "en": "Maintainer index for the local DSH/Codex bridge.",
@@ -11,10 +11,10 @@
   "plugins": [
     {
       "name": "peerbridge-dsh-plugin",
-      "title": "DSH Codex Bridge",
+      "title": "PeerBridge — DeepSeek & Codex",
       "description": {
-        "en": "Bidirectional local messaging and explicit project/session management for DSH and Codex.",
-        "zh": "仅在 DSH 安装，提供与本机 Codex 的双向消息及显式工程、会话管理。"
+        "en": "Exchange messages and manage projects and sessions in both directions. Choose the Codex model and reasoning effort from DSH.",
+        "zh": "在 DeepSeek Harness 与本机 Codex 间双向发送消息、管理工程和会话，并从 DSH 选择 Codex 模型与推理强度。"
       },
       "author": "qiuYliangM",
       "homepage": "https://github.com/qiuYliangM/dsh-codex-bridge#readme",
@@ -22,6 +22,18 @@
         "url": "https://github.com/qiuYliangM/dsh-codex-bridge"
       },
       "versions": [
+        {
+          "version": "0.6.1",
+          "publishTimestamp": 1797492768,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/qiuYliangM/dsh-codex-bridge",
+            "commit": "38a8a58cb4a19118765b425f4c06e6c44b7d1858"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.4 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
+          }
+        },
         {
           "version": "0.5.3",
           "publishTimestamp": 1795774413,
