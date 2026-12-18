@@ -13,8 +13,8 @@
       "name": "peerbridge-dsh-plugin",
       "title": "PeerBridge — DeepSeek & Codex",
       "description": {
-        "en": "Exchange messages and manage projects and sessions in both directions. Choose the Codex model and reasoning effort from DSH.",
-        "zh": "在 DeepSeek Harness 与本机 Codex 间双向发送消息、管理工程和会话，并从 DSH 选择 Codex 模型与推理强度。"
+        "en": "Exchange messages and manage projects and sessions in both directions. Choose the model and reasoning effort for individual sessions on either side.",
+        "zh": "在 DeepSeek Harness 与本机 Codex 间双向发送消息、管理工程和会话，并双向设置会话模型与推理强度。"
       },
       "author": "qiuYliangM",
       "homepage": "https://github.com/qiuYliangM/dsh-codex-bridge#readme",
@@ -22,6 +22,18 @@
         "url": "https://github.com/qiuYliangM/dsh-codex-bridge"
       },
       "versions": [
+        {
+          "version": "0.7.1",
+          "publishTimestamp": 1797558910,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/qiuYliangM/dsh-codex-bridge",
+            "commit": "cb6f3a3c83c0e2eec8228dfa2caf95b8e4b421e7"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.4 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
+          }
+        },
         {
           "version": "0.6.1",
           "publishTimestamp": 1797492768,
