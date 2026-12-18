@@ -21,7 +21,7 @@ function temporary(t, beforeCleanup) {
     await beforeCleanup?.()
     if (previous === undefined) delete process.env.PEERBRIDGE_HOME
     else process.env.PEERBRIDGE_HOME = previous
-    rmSync(directory, { recursive: true, force: true })
+    rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
   return directory
 }
@@ -175,7 +175,7 @@ async function httpFixture(t, options = {}) {
   const init = async () => {
     const response = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })
     assert.equal(response.status, 200)
-    assert.equal((await response.json()).result.serverInfo.version, '0.6.1')
+    assert.equal((await response.json()).result.serverInfo.version, '0.7.1')
     return response.headers.get('mcp-session-id')
   }
   return { post, init, origin, token, transport }
@@ -219,7 +219,7 @@ test('HTTP MCP authenticates, fences browser origins, limits bodies and returns 
   assert.equal((await fixture.post({ big: 'x'.repeat(1024 * 1024) })).status, 413)
   const session = await fixture.init()
   const listed = await (await fixture.post({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, session)).json()
-  assert.equal(listed.result.tools.length, 12)
+  assert.equal(listed.result.tools.length, 14)
   const missing = await (await fixture.post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'peer_send', arguments: { text: 'fail' } } }, session)).json()
   assert.equal(missing.result.isError, true)
   const unknown = await (await fixture.post({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'peer_sessions', arguments: { workspace: 'unknown' } } }, session)).json()
@@ -235,7 +235,8 @@ test('HTTP MCP cancellation is per session and disabling aborts outstanding ques
   const first = await fixture.init(), second = await fixture.init()
   const ask = session => fixture.post({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'peer_ask', arguments: { workspace: 'w', session: 's', question: 'q' } } }, session)
   const one = ask(first), two = ask(second)
-  while (sent < 2) await delay(5)
+  for (let i = 0; sent < 2 && i < 1000; i++) await delay(5)
+  assert.equal(sent, 2)
   await fixture.post({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 7 } }, first)
   assert.equal((await (await one).json()).result.isError, true)
   fixture.transport.close()

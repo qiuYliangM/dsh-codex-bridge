@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { operationTools, PeerOperations, workspaceParameter, sessionParameter } from './operations.js'
 import { boundedNumber, dataDir, requireText, writeJson, writeJsonExclusive } from './state.js'
 
-export const toolDefinitions = [
+const sharedTools = [
   ...operationTools,
   ['peer_send', 'Send a message using explicit workspace and session arguments. Missing, nonexistent, archived or mismatched targets fail; list or create targets separately. Returns queue acceptance, not completion.', {
     workspace: workspaceParameter, session: sessionParameter, text: { type: 'string', required: true },
@@ -25,19 +25,26 @@ export const toolDefinitions = [
   } : {}) },
 }))
 
-const selection = {
-  model: { type: 'string', description: 'Exact Codex model from peer_models. Changing model defaults to its recommended effort.' },
-  reasoningEffort: { type: 'string', description: 'One of the model’s supportedReasoningEfforts from peer_models.' },
+function toolsFor(peer) {
+  const selection = {
+    ...(peer === 'DSH' && { provider: { type: 'string', description: 'DSH provider ID from peer_models. Include with model when names overlap.' } }),
+    model: { type: 'string', description: 'Exact model ID from peer_models. Changing model uses its recommended effort if available.' },
+    reasoningEffort: { type: 'string', description: 'One of the model’s supportedReasoningEfforts from peer_models.' },
+  }
+
+  return [
+    ...sharedTools.map(tool => tool.name === 'peer_create_session'
+      ? { ...tool, parameters: { ...tool.parameters, ...selection } } : tool),
+    { name: 'peer_models', description: `List available ${peer} models, defaults and supported reasoning efforts. See peer_sessions for saved settings.`, parameters: {} },
+    { name: 'peer_set_model', description: `Set model and/or reasoning effort for future turns of one idle ${peer} session. No prompt is sent.`,
+      parameters: { workspace: workspaceParameter, session: sessionParameter, ...selection,
+        ...(peer === 'DSH' && { expectedModelRevision: { type: 'string', description: 'Pass modelRevision from peer_sessions to reject changes since that query.' } }),
+      } },
+  ]
 }
 
-// Only the DSH-facing tools target Codex. Keep the reverse MCP schema unchanged.
-export const codexTools = [
-  ...toolDefinitions.map(tool => tool.name === 'peer_create_session'
-    ? { ...tool, parameters: { ...tool.parameters, ...selection } } : tool),
-  { name: 'peer_models', description: 'List available Codex models, defaults and supported reasoning efforts. See peer_sessions for saved settings.', parameters: {} },
-  { name: 'peer_set_model', description: 'Set model and/or reasoning effort for future turns of one idle Codex session. No prompt is sent. Reload an already open client to pick up saved settings.',
-    parameters: { workspace: workspaceParameter, session: sessionParameter, ...selection } },
-]
+export const codexTools = toolsFor('Codex')
+export const toolDefinitions = toolsFor('DSH')
 
 function timeline(side, kind, data, sessionId) {
   try {

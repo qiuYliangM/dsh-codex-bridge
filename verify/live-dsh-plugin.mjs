@@ -42,6 +42,7 @@ if (process.env.PEERBRIDGE_TEST_PNPM_BIN) {
   env.PATH = `${bin}${delimiter}${env.PATH || ''}`
 }
 for (const key of Object.keys(env)) if (/(?:API_KEY|ACCESS_TOKEN|AUTH_TOKEN)$/.test(key)) delete env[key]
+env.DEEPSEEK_API_KEY = 'offline-test-placeholder'
 mkdirSync(env.PEERBRIDGE_HOME)
 writeFileSync(join(env.PEERBRIDGE_HOME, 'config.json'), JSON.stringify({ codexBin: codex }), { mode: 0o600 })
 const manifest = JSON.parse(readFileSync(join(root, 'dist/plugin-manifest.json')))
@@ -126,11 +127,47 @@ try {
   const result = await status.json()
   assert.equal(result.result?.isError, false, JSON.stringify(result))
   assert.equal(JSON.parse(result.result.content[0].text).peer, 'dsh')
+  const catalog = await client.call('models/catalog', {})
   const adapter = new DshAdapter({ url: gateway })
-  const workspace = await adapter.createWorkspace({ path: join(work, 'project'), createDirectory: true, title: 'Bridge test' })
-  const created = await adapter.createSession(workspace, { title: 'Bridge session' })
-  await poll(async () => (await adapter.sessions()).some(item =>
-    item.sessionId === created.sessionId && item.workspaceId === workspace.workspaceId))
+  const { workspace } = await adapter.createWorkspace({ path: join(work, 'project'), createDirectory: true, title: 'Bridge test' })
+  async function callBridge(name, args = {}, expectedError) {
+    const response = await fetch(connection.url, { method: 'POST', headers: { ...connection.http_headers, 'content-type': 'application/json', 'mcp-session-id': session }, body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } }) })
+    const { result } = await response.json()
+    if (expectedError) {
+      assert.equal(result?.isError, true)
+      assert.equal(JSON.parse(result.content[0].text).error.code, expectedError)
+      return
+    }
+    assert.equal(result?.isError, false, JSON.stringify(result))
+    return JSON.parse(result.content[0].text)
+  }
+  const { models } = await callBridge('peer_models')
+  const chosen = models.find(m => m.supportedReasoningEfforts.length > 1)
+  assert.ok(chosen, 'Expected a DSH model with selectable reasoning efforts')
+  const [first, second] = chosen.supportedReasoningEfforts
+  const target = { workspace: workspace.workspaceId }
+  const { session: blank } = await callBridge('peer_create_session', target)
+  const checkBlank = async () => (await callBridge('peer_sessions', target)).sessions.find(s => s.sessionId === blank.sessionId)
+  assert.equal(blank.modelSource, 'inherited')
+  assert.equal((await checkBlank()).model, catalog.default.model)
+  assert.equal((await checkBlank()).modelRevision, blank.modelRevision)
+  const { session: created } = await callBridge('peer_create_session', { ...target, title: 'Bridge session', provider: chosen.provider, model: chosen.model, reasoningEffort: first })
+  const saved = async () => (await callBridge('peer_sessions', target)).sessions.find(s => s.sessionId === created.sessionId)
+  await poll(async () => (await saved())?.reasoningEffort === first)
+  assert.equal((await saved()).modelSource, 'recorded')
+  const prior = (await saved()).modelRevision
+  assert.ok(prior)
+  await callBridge('peer_set_model', { ...target, session: created.sessionId, reasoningEffort: second, expectedModelRevision: prior })
+  await poll(async () => (await saved())?.reasoningEffort === second)
+  await callBridge('peer_set_model', { ...target, session: created.sessionId, reasoningEffort: first, expectedModelRevision: prior }, 'MODEL_CHANGED')
+  assert.equal((await saved()).reasoningEffort, second)
+  const other = models.find(m => m.model !== chosen.model && m.supportedReasoningEfforts.length)
+  assert.ok(other)
+  const effort = other.supportedReasoningEfforts.at(-1)
+  await callBridge('peer_set_model', { ...target, session: created.sessionId, provider: other.provider, model: other.model, reasoningEffort: effort })
+  await poll(async () => (await saved())?.model === other.model)
+  assert.deepEqual((await client.call('models/catalog', {})).default, catalog.default)
+  assert.equal((await checkBlank()).modelRevision, blank.modelRevision)
   await adapter.archiveSession(created.sessionId, true)
   await poll(async () => (await adapter.sessions({ archived: true })).some(item => item.sessionId === created.sessionId))
   await adapter.archiveSession(created.sessionId, false)
@@ -139,10 +176,10 @@ try {
     const snapshot = await rpc.call('mcpServerStatus/list', { serverName: 'peerbridge' })
     const server = snapshot.data.find(server => server.name === 'peerbridge')
     assert.ok(server, 'Codex did not discover peerbridge')
-    assert.equal(Object.keys(server.tools).length, 12)
+    assert.equal(Object.keys(server.tools).length, 14)
     return { name: server.name, tools: Object.keys(server.tools) }
   })
-  console.log('Real Codex: discovered all 12 tools from the auto-registered HTTP MCP.')
+  console.log('Real Codex: discovered all 14 tools from the auto-registered HTTP MCP.')
   const change = await client.call('pluginManager/setBundleEnabled', { name: 'peerbridge-dsh-plugin', enabled: false })
   if (change.application === 'restart-required') { await stop(); gateway = await start(); client = new DshClient({ url: gateway, timeoutMs: 60000 }) }
   await poll(async () => !(await block()))
@@ -152,6 +189,12 @@ try {
   await stop()
   gateway = await start(); client = new DshClient({ url: gateway, timeoutMs: 60000 })
   const restored = await poll(block)
+  const reloaded = (await new DshAdapter({ url: gateway }).sessions()).find(s => s.sessionId === created.sessionId)
+  assert.equal(reloaded?.provider, other.provider)
+  assert.equal(reloaded?.model, other.model)
+  assert.equal(reloaded?.reasoningEffort, effort)
+  assert.deepEqual((await client.call('models/catalog', {})).default, catalog.default)
+  console.log('DSH session model and effort survived restart without changing the global default.')
   await coexistence(gateway, true)
   assert.equal(restored.http_headers.Authorization, connection.http_headers.Authorization)
   await command(['plugin', '--profile', 'web', 'add', tarball])

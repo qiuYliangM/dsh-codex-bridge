@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1 — 2026-12-18
+
+Checks DSH model capabilities and configuration before creating sessions. Reports recorded, inherited and unknown selections. Rejects concurrent changes and accepts an optional expectedModelRevision from a previous session listing.
+
+## 0.7.0 — 2026-12-18
+
+Adds model discovery and session-scoped model and reasoning selection from Codex to DSH. Both directions now expose 14 tools. DSH model IDs shared by multiple providers require a provider ID.
+
 ## 0.6.1 — 2026-12-17
 
 Renamed the plugin to PeerBridge with localized DSH display names. The package name, plugin ID and MCP registration are unchanged.

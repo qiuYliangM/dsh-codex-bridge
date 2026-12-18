@@ -592,8 +592,6 @@ test('Codex model catalog paginates, filters hidden entries and rejects invalid 
   assert.deepEqual((await adapter.models()).map(item => item.model), ['visible'])
   await assert.rejects(adapter.createSession({}, { model: 'hidden' }), /peer_models/)
   await assert.rejects(adapter.createSession({}, { model: 'visible', reasoningEffort: 'max' }), /不支持/)
-  await assert.rejects(runTool('dsh', 'peer_models'), /unknown tool/)
-  await assert.rejects(runTool('dsh', 'peer_create_session', { workspace: 'w', model: 'visible' }), /未知参数/)
 })
 
 test('model changes reject missing choices, changed projects, running sessions and pending work before resume', async () => {

@@ -87,7 +87,7 @@ export async function mountPlugin(ctx, config, defineTool, { register = configur
       const token = await registrationSecret(options)
       const path = `/peerbridge/${serverName}/mcp`
       transport = createMcpHttp({ token, origin, signal: lifetime.signal,
-        adapter: signal => new DshAdapter({ signal, url: gatewayUrl(ctx, origin) }),
+        adapter: signal => new DshAdapter({ ctx, signal, url: gatewayUrl(ctx, origin) }),
       })
       // DSH 0.3 defaults to browser authentication. This exact route enforces its own loopback and Bearer checks.
       unregister = ctx.webServer.register({ kind: 'exact', path, auth: 'anonymous', handler: transport.handler })

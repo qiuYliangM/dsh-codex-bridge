@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "PeerBridge — DeepSeek & Codex 双向协作桥",
-    "description": "在 DeepSeek Harness 与本机 Codex 间双向发送消息、管理工程和会话，并从 DSH 选择 Codex 模型与推理强度。"
+    "description": "在 DeepSeek Harness 与本机 Codex 间双向发送消息、管理工程和会话，并双向设置会话模型与推理强度。"
   }
 }

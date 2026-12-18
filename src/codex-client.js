@@ -58,7 +58,7 @@ export class CodexClient {
     this.signal?.addEventListener('abort', this.abort, { once: true })
     if (this.signal?.aborted) this.abort()
     await this.call('initialize', {
-      clientInfo: { name: 'peerbridge', title: 'PeerBridge — DeepSeek & Codex', version: '0.6.1' },
+      clientInfo: { name: 'peerbridge', title: 'PeerBridge — DeepSeek & Codex', version: '0.7.1' },
       capabilities: { experimentalApi: true, requestAttestation: false },
     })
     this.child.stdin.write(`${JSON.stringify({ method: 'initialized' })}\n`)

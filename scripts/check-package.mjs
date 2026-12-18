@@ -27,7 +27,7 @@ try {
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
   assert.match(readFileSync(join(installed, pkg.dsh.bundle.patch), 'utf8'), /id: codex-deepseek-bridge/)
   assert.ok(existsSync(join(installed, 'vendor/ws/wrapper.mjs')))
-  const script = `import assert from 'node:assert/strict'; const {dispatchMcp}=await import(${JSON.stringify(pathToFileURL(join(installed, 'src/mcp-protocol.js')).href)}); assert.equal((await dispatchMcp('initialize',{protocolVersion:'2025-06-18'})).serverInfo.version,${JSON.stringify(manifest.version)}); assert.equal((await dispatchMcp('tools/list')).tools.length,12);`
+  const script = `import assert from 'node:assert/strict'; const {dispatchMcp}=await import(${JSON.stringify(pathToFileURL(join(installed, 'src/mcp-protocol.js')).href)}); assert.equal((await dispatchMcp('initialize',{protocolVersion:'2025-06-18'})).serverInfo.version,${JSON.stringify(manifest.version)}); assert.equal((await dispatchMcp('tools/list')).tools.length,14);`
   execFileSync(process.execPath, ['--input-type=module', '--eval', script], { env, encoding: 'utf8', timeout: 5000 })
-  console.log('Standard DSH bundle: manifest, patch, offline installation and self-contained 12-tool runtime passed.')
+  console.log('Standard DSH bundle: manifest, patch, offline installation and self-contained 14-tool runtime passed.')
 } finally { rmSync(temporary, { recursive: true, force: true }) }

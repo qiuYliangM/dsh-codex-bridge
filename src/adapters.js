@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
+import { chooseDshModel, defaultSelection, dshModels, preflightDshModel, sessionSelection, setDshModel } from './dsh-models.js'
 import { DshClient } from './dsh-client.js'
 import { withCodex, queueToCodex } from './codex-client.js'
 import { desktopExecutable, desktopProjectStatus, desktopSessionExecutable, desktopSessionUrl, openDesktopProject, readDesktopProjects, waitForDesktopProject, wakeDesktopSession, workspaceCreationReceipt } from './codex-desktop.js'
@@ -83,23 +84,44 @@ export class DshAdapter {
       client.baseline(), client.call('session/list', { _request: {} }),
     ])
     const archivedIds = new Set(baseline.archivedSessionIds)
+    const fallback = defaultSelection(this.options.ctx)
     return result.items.filter(item => archivedIds.has(item.sessionId) === archived).map(item => ({
       sessionId: item.sessionId, cwd: item.cwd, running: item.running, blank: item.blank,
+      ...sessionSelection(item.projections?.values?.modelSelection?.next,
+        item.blank || item.projections?.values?.modelSelection?.next === null ? fallback : undefined),
       updatedAt: item.updatedAt, title: item.projections?.values?.title,
       workspaceId: baseline.items.find(workspace => workspace.sessionIds.includes(item.sessionId))?.workspaceId,
       archived,
     }))
   }
 
+  async models() { return dshModels(await this.client().call('models/catalog', {})) }
+
+  async setModel(target, args) {
+    if (target.running) throw new Error('会话运行中，请稍后再设置模型')
+    return setDshModel(this.options.ctx, target, args, await this.models(), this.options.signal)
+  }
+
   async createSession(workspace, args) {
     const client = this.client()
-    const sessionId = `session-${randomUUID()}`
-    await client.call('session/create', { request: { sessionId, workspaceId: workspace.workspaceId } })
-    if (args.title) {
-      try { await client.call('session/rename', { request: { sessionId, title: args.title } }) }
-      catch (error) { throw new Error(`会话已创建 ${sessionId}，但命名失败: ${error.message}`) }
+    const { workspaceId } = workspace
+    const models = args.model !== undefined || args.provider !== undefined || args.reasoningEffort !== undefined
+      ? await this.models() : null
+    const selection = models && chooseDshModel(models, args)
+    if (selection) await preflightDshModel(this.options.ctx, selection, this.options.signal)
+    const { sessionId } = await client.call('session/create', { request: { sessionId: `session-${randomUUID()}`, workspaceId } })
+    const session = { sessionId, workspaceId, cwd: workspace.path, archived: false }
+    try {
+      if (args.title) {
+        await client.call('session/rename', { request: { sessionId, title: args.title } })
+        session.title = args.title
+      }
+      if (selection) Object.assign(session, await setDshModel(this.options.ctx, session, selection, models, this.options.signal))
+    } catch (error) {
+      throw Object.assign(new Error(`会话已创建 ${sessionId}，但设置失败: ${error.message}。请勿重复创建。`),
+        { code: 'SESSION_SETUP_FAILED', details: { created: true, completed: false, session } })
     }
-    return { sessionId, workspaceId: workspace.workspaceId, cwd: workspace.path, title: args.title, archived: false }
+    return selection ? session : { ...session, ...sessionSelection(null, defaultSelection(this.options.ctx)) }
   }
 
   async renameSession(sessionId, title) {

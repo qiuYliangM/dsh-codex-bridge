@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "PeerBridge — DeepSeek & Codex",
-    "description": "Exchange messages and manage projects and sessions in both directions. Choose the Codex model and reasoning effort from DSH."
+    "description": "Exchange messages and manage projects and sessions in both directions. Choose the model and reasoning effort for individual sessions on either side."
   }
 }
