@@ -23,6 +23,18 @@
       },
       "versions": [
         {
+          "version": "0.7.2",
+          "publishTimestamp": 1797840831,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/qiuYliangM/dsh-codex-bridge",
+            "commit": "a4152f81394f75d62adce9d6a02a2d1dbdf858e5"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.4 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
+          }
+        },
+        {
           "version": "0.7.1",
           "publishTimestamp": 1797558910,
           "source": {
