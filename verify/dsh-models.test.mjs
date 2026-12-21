@@ -144,3 +144,19 @@ test('unavailable defaults do not break ordinary session creation or listing', a
   assert.equal(row.modelSource, 'unknown')
   await assert.rejects(adapter.setModel(row, { reasoningEffort: 'low' }), /无法确认会话当前模型/)
 })
+
+test('both hosts reuse a valid model choice and prompt only when needed', async () => {
+  const { codexTools } = await import('../src/tools.js')
+  const { dispatchMcp } = await import('../src/mcp-protocol.js')
+  const { tools } = await dispatchMcp('tools/list')
+  for (const [definitions, prompt] of [[codexTools, 'ask_user_question'], [tools, 'request_user_input']]) {
+    for (const name of ['peer_create_session', 'peer_set_model', 'peer_send', 'peer_ask']) {
+      const description = definitions.find(tool => tool.name === name).description
+      assert.ok(description.includes(prompt))
+      assert.match(description, /Reuse a still-available choice.*without asking again/)
+      assert.match(description, /inherited default alone is not a user choice/)
+      assert.match(description, /peer_models.*wait.*ask in chat.*Stop on cancellation/)
+    }
+    assert.ok(!definitions.find(tool => tool.name === 'peer_sessions').description.includes(prompt))
+  }
+})

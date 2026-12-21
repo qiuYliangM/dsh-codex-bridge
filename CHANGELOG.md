@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2 — 2026-12-21
+
+Tool descriptions on both sides now guide agents to reuse an explicit model choice and ask only when needed. The host handles the selection dialog, with chat as a fallback.
+
 ## 0.7.1 — 2026-12-18
 
 Checks DSH model capabilities and configuration before creating sessions. Reports recorded, inherited and unknown selections. Rejects concurrent changes and accepts an optional expectedModelRevision from a previous session listing.

@@ -26,6 +26,9 @@ const sharedTools = [
 }))
 
 function toolsFor(peer) {
+  const prompt = peer === 'Codex' ? 'ask_user_question' : 'request_user_input'
+  const reuse = `Honor the user's latest explicit ${peer} model choice. Reuse a still-available choice for this task or target session without asking again. Check peer_sessions for existing settings. An inherited default alone is not a user choice.`
+  const choice = `${reuse} Only if no choice applies, it is unavailable, or the user requests a switch without naming a replacement, call peer_models, show model IDs and providers in the host's choice dialog (${prompt}) and wait. If unavailable, ask in chat and wait. Stop on cancellation.`
   const selection = {
     ...(peer === 'DSH' && { provider: { type: 'string', description: 'DSH provider ID from peer_models. Include with model when names overlap.' } }),
     model: { type: 'string', description: 'Exact model ID from peer_models. Changing model uses its recommended effort if available.' },
@@ -33,10 +36,18 @@ function toolsFor(peer) {
   }
 
   return [
-    ...sharedTools.map(tool => tool.name === 'peer_create_session'
-      ? { ...tool, parameters: { ...tool.parameters, ...selection } } : tool),
-    { name: 'peer_models', description: `List available ${peer} models, defaults and supported reasoning efforts. See peer_sessions for saved settings.`, parameters: {} },
-    { name: 'peer_set_model', description: `Set model and/or reasoning effort for future turns of one idle ${peer} session. No prompt is sent.`,
+    ...sharedTools.map(tool => {
+      if (tool.name === 'peer_create_session') return {
+        ...tool, description: `${choice} Pass the selected model when creating the session. ${tool.description}`,
+        parameters: { ...tool.parameters, ...selection },
+      }
+      if (tool.name === 'peer_send' || tool.name === 'peer_ask') return {
+        ...tool, description: `${choice} Check peer_sessions and use peer_set_model first if the chosen model differs. ${tool.description}`,
+      }
+      return tool
+    }),
+    { name: 'peer_models', description: `List available ${peer} models, defaults and supported reasoning efforts. See peer_sessions for saved settings. Listing alone requires no confirmation. ${reuse} If a choice is needed for an action, use ${prompt} or ask in chat and wait.`, parameters: {} },
+    { name: 'peer_set_model', description: `Set model and/or reasoning effort for future turns of one idle ${peer} session. No model message is sent. For effort-only changes, omit model and provider to preserve the existing selection. ${choice}`,
       parameters: { workspace: workspaceParameter, session: sessionParameter, ...selection,
         ...(peer === 'DSH' && { expectedModelRevision: { type: 'string', description: 'Pass modelRevision from peer_sessions to reject changes since that query.' } }),
       } },

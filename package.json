@@ -1,6 +1,6 @@
 {
   "name": "peerbridge-dsh-plugin",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "PeerBridge — DeepSeek & Codex 双向协作桥",
   "type": "module",
   "main": "src/index.js",
