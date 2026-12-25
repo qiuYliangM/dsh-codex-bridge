@@ -118,22 +118,22 @@ function pluginFixture(t, { foreignTool, failingTool, failRouteOnce = false } = 
 }
 
 test('a conflicting peer tool preserves the foreign plugin and rolls back without editing Codex', async t => {
-  const fixture = pluginFixture(t, { foreignTool: 'peer_send' })
-  await assert.rejects(mountPlugin(fixture.ctx, { codexHome: join(fixture.directory, 'codex') }, value => value, { register: fixture.register }), /peer_send already registered/)
+  const fixture = pluginFixture(t, { foreignTool: 'codex_peer_send' })
+  await assert.rejects(mountPlugin(fixture.ctx, { codexHome: join(fixture.directory, 'codex') }, value => value, { register: fixture.register }), /codex_peer_send already registered/)
   assert.equal(fixture.calls.register, 0)
   assert.deepEqual([...fixture.routes.values()], [fixture.foreignRoute])
   assert.deepEqual([...fixture.tools.values()], [fixture.foreign])
 })
 
 test('disposal attempts every owned cleanup despite host failures and retries only failed resources', async t => {
-  const fixture = pluginFixture(t, { failingTool: 'peer_send', failRouteOnce: true })
+  const fixture = pluginFixture(t, { failingTool: 'codex_peer_send', failRouteOnce: true })
   await mountPlugin(fixture.ctx, { codexHome: join(fixture.directory, 'codex') }, value => value, { register: fixture.register })
   const dispose = fixture.effects[0]
   const first = dispose()
   assert.equal(dispose(), first, 'concurrent disposal shares one cleanup attempt')
   await assert.rejects(first, error => error instanceof AggregateError && error.errors.length === 2)
   assert.equal(fixture.calls.release, 1, 'Codex registration is still released after host errors')
-  assert.deepEqual([...fixture.tools.keys()].sort(), ['other_tool', 'peer_send'])
+  assert.deepEqual([...fixture.tools.keys()].sort(), ['codex_peer_send', 'other_tool'])
   assert.equal(fixture.routes.get('/other-plugin'), fixture.foreignRoute)
   await dispose()
   assert.equal(fixture.calls.release, 1, 'successful cleanup is never repeated')
@@ -155,7 +155,7 @@ test('manual MCP mode protects its live credential lease and releases it without
   const fixture = pluginFixture(t)
   const codexHome = join(fixture.directory, 'codex'); mkdirSync(codexHome)
   const configFile = join(codexHome, 'config.toml'); writeFileSync(configFile, '# manual connection is user-managed\n')
-  const options = { codexHome, profileDir: fixture.ctx.profileContext.dir }
+  const options = { serverName: 'deepseek-peer', codexHome, profileDir: fixture.ctx.profileContext.dir }
   let configReads = 0
   const rpc = async (_options, run) => run({ async call(method) {
     assert.equal(method, 'config/read', 'manual runtime never edits a user-managed Codex connection')
@@ -168,7 +168,7 @@ test('manual MCP mode protects its live credential lease and releases it without
   const active = JSON.parse(readFileSync(recordFile, 'utf8'))
   assert.equal(active.active, true)
   assert.equal(active.profileDir, options.profileDir)
-  assert.equal(active.url, 'http://127.0.0.1:3080/peerbridge/peerbridge/mcp')
+  assert.equal(active.url, 'http://127.0.0.1:3080/peerbridge/deepseek-peer/mcp')
   assert.equal((await cleanupCodexRegistration({ ...options, apply: true, rpc })).status, 'active')
   assert.equal(configReads, 0)
   await fixture.effects[0]()

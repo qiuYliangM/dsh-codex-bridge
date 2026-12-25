@@ -175,7 +175,7 @@ async function httpFixture(t, options = {}) {
   const init = async () => {
     const response = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })
     assert.equal(response.status, 200)
-    assert.equal((await response.json()).result.serverInfo.version, '0.7.2')
+    assert.equal((await response.json()).result.serverInfo.version, '0.8.0')
     return response.headers.get('mcp-session-id')
   }
   return { post, init, origin, token, transport }
@@ -261,13 +261,18 @@ test('one plugin enable configures MCP and all tools; disable and reinstall rele
   const stop = async () => { for (const effect of effects.splice(0).reverse()) await effect() }
   await mountPlugin(ctx, { codexHome: home }, value => value, options)
   assert.equal(tools.size, 14); assert.equal(routes.size, 1)
-  assert.equal(routes.get("/peerbridge/peerbridge/mcp").auth, "anonymous")
-  await assert.rejects(tools.get('peer_send').execute({ workspace: 'unused', session: 'unused', text: 'test', sourceSession: 'other-session' }, {
+  for (const [key, tool] of tools) {
+    assert.match(key, /^codex_peer_/)
+    assert.match(tool.description, /OpenAI Codex/)
+    assert.doesNotMatch(JSON.stringify(tool), /\bpeer_[a-z_]+/)
+  }
+  assert.equal(routes.get("/peerbridge/deepseek-peer/mcp").auth, "anonymous")
+  await assert.rejects(tools.get('codex_peer_send').execute({ workspace: 'unused', session: 'unused', text: 'test', sourceSession: 'other-session' }, {
     agent: { session: { id: 'host-session' } }, signal: new AbortController().signal,
   }), { code: 'SOURCE_SESSION_MISMATCH' })
-  assert.match(state.servers.peerbridge.url, /\/peerbridge\/peerbridge\/mcp$/)
+  assert.match(state.servers['deepseek-peer'].url, /\/peerbridge\/deepseek-peer\/mcp$/)
   await stop()
-  assert.equal(tools.size, 0); assert.equal(routes.size, 0); assert.equal(state.servers.peerbridge, undefined)
+  assert.equal(tools.size, 0); assert.equal(routes.size, 0); assert.equal(state.servers['deepseek-peer'], undefined)
   await mountPlugin(ctx, { codexHome: home }, value => value, options)
   assert.equal(tools.size, 14)
 })
@@ -325,4 +330,47 @@ test('DSH gateway uses legacy login or same-origin root token entries on 0.3', (
   assert.throws(() => gatewayUrl(ctx, origin), /登录入口/)
   entries.push(origin + '/?token=current')
   assert.equal(gatewayUrl(ctx, origin), entries.at(-1))
+})
+
+test('default rename migrates only the same profile’s owned transport in one versioned edit', async t => {
+  const directory = temporary(t)
+  const { home, rpc, state } = fakeConfig(directory)
+  const old = { codexHome: home, rpc, serverName: 'peerbridge', profileDir: join(directory, 'desktop'), url: 'http://127.0.0.1:3080/peerbridge/peerbridge/mcp' }
+  const previous = await configureCodex({ ...old, token: await registrationSecret(old) })
+  const next = { ...old, serverName: 'deepseek-peer', url: old.url.replace('/peerbridge/mcp', '/deepseek-peer/mcp') }
+  const token = await registrationSecret(next)
+  await assert.rejects(configureCodex({ ...next, token }), /仍在运行/)
+  const record = JSON.parse(readFileSync(previous.location))
+  writeFileSync(previous.location, JSON.stringify({ ...record, active: false }))
+  Object.assign(state.servers.peerbridge, { enabled: false, enabled_tools: ['peer_send'] })
+  const before = state.version
+  const active = await configureCodex({ ...next, token })
+  assert.equal(state.version, before + 1)
+  assert.equal(state.servers.peerbridge, undefined)
+  assert.equal(state.servers['deepseek-peer'].enabled, false)
+  assert.deepEqual(state.servers['deepseek-peer'].enabled_tools, ['peer_send'])
+  await active.release()
+  state.servers.peerbridge = { command: 'foreign' }
+  const current = await configureCodex({ ...next, token })
+  assert.deepEqual(state.servers.peerbridge, { command: 'foreign' })
+  await current.release()
+})
+
+test('real Codex migrates the managed peerbridge block without duplicate registrations', {
+  skip: !process.env.PEERBRIDGE_TEST_CODEX_BIN,
+}, async t => {
+  const directory = temporary(t)
+  const codexHome = join(directory, 'home')
+  mkdirSync(codexHome)
+  const options = { codexHome, profileDir: join(directory, 'desktop'), codexBin: process.env.PEERBRIDGE_TEST_CODEX_BIN }
+  const old = { ...options, serverName: 'peerbridge', url: 'http://127.0.0.1:9999/peerbridge/peerbridge/mcp' }
+  const prior = await configureCodex({ ...old, token: await registrationSecret(old) })
+  const record = JSON.parse(readFileSync(prior.location))
+  writeFileSync(prior.location, JSON.stringify({ ...record, active: false }))
+  const next = { ...options, serverName: 'deepseek-peer', url: 'http://127.0.0.1:9999/peerbridge/deepseek-peer/mcp' }
+  const registration = await configureCodex({ ...next, token: await registrationSecret(next) })
+  const names = await withCodex(options, async client =>
+    Object.keys((await client.call('config/read', { includeLayers: false })).config.mcp_servers))
+  assert.deepEqual(names, ['deepseek-peer'])
+  await registration.release()
 })

@@ -7,7 +7,7 @@ import { configureCodex, leaseCodexRegistration, registrationSecret } from './co
 import { migrateLegacyPatch } from './legacy-migration.js'
 import { createMcpHttp } from './mcp-http.js'
 import { readConfig } from './state.js'
-import { cleanupExpiredQuestions, runTool, codexTools } from './tools.js'
+import { cleanupExpiredQuestions, runTool, codexTools, codexToolText } from './tools.js'
 
 const skippedLegacy = new Set()
 
@@ -78,7 +78,7 @@ export async function mountPlugin(ctx, config, defineTool, { register = configur
     }
     try {
       const origin = localOrigin(ctx.webServer)
-      const serverName = config.mcpServerName || 'peerbridge'
+      const serverName = config.mcpServerName || 'deepseek-peer'
       const shared = readConfig()
       const codexBin = config.codexBin || shared.codexBin || defaultCodexBin()
       const explicitHome = config.codexHome || process.env.CODEX_HOME
@@ -100,7 +100,7 @@ export async function mountPlugin(ctx, config, defineTool, { register = configur
         await delay(100, undefined, { signal: lifetime.signal })
       }
       for (const tool of codexTools) {
-        tools.push(ctx.tools.register(defineTool({ ...tool,
+        tools.push(ctx.tools.register(defineTool({ ...tool, name: `codex_${tool.name}`,
           output: { schema: { type: 'json' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
           async execute(args, exec) {
             const signal = exec.signal ? AbortSignal.any([exec.signal, lifetime.signal]) : lifetime.signal
@@ -108,7 +108,12 @@ export async function mountPlugin(ctx, config, defineTool, { register = configur
             const value = await runTool('codex', tool.name, args, {
               sourceSession, sourceSessionLocked: !!sourceSession, signal,
               adapter: new CodexAdapter({ codexBin, codexHome: explicitHome, signal }),
+            }).catch(error => {
+              if (error instanceof Error) error.message = codexToolText(error.message)
+              if (Array.isArray(error?.nextTools)) error.nextTools = error.nextTools.map(codexToolText)
+              throw error
             })
+            if (tool.name === 'peer_status') value.capabilities = value.capabilities.map(name => 'codex_' + name)
             return JSON.parse(JSON.stringify(value))
           },
         })))

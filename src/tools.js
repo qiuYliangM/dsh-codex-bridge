@@ -54,8 +54,16 @@ function toolsFor(peer) {
   ]
 }
 
-export const codexTools = toolsFor('Codex')
-export const toolDefinitions = toolsFor('DSH')
+// Keep internal operation IDs stable for routing, history and shared validation.
+export const codexToolText = text => text.replace(/\bpeer_[a-z_]+\b/g, 'codex_$&')
+export const codexTools = toolsFor('Codex').map(tool => ({
+  ...tool, description: 'Target: OpenAI Codex. ' + codexToolText(tool.description),
+  parameters: Object.fromEntries(Object.entries(tool.parameters).map(([key, parameter]) =>
+    [key, parameter.description ? { ...parameter, description: codexToolText(parameter.description) } : parameter])),
+}))
+export const toolDefinitions = toolsFor('DSH').map(tool => ({
+  ...tool, description: 'Target: DeepSeek Harness (DSH). ' + tool.description,
+}))
 
 function timeline(side, kind, data, sessionId) {
   try {
@@ -142,7 +150,7 @@ export async function runTool(peer, name, args = {}, { sourceSession, sourceSess
         questionId, answerBy: peer, answerSession: target.sessionId,
         expiresAt: Date.now() + boundedNumber(args.timeoutSec, 300, 5, 900) * 1000,
       })
-      await askOperations.send(args, `问题 ${questionId}\n${question}\n（请用 peer_answer 工具回答并引用问题 id）`)
+      await askOperations.send(args, `问题 ${questionId}\n${question}\n（请用 ${peer === 'dsh' ? 'codex_peer_answer' : 'peer_answer'} 工具回答并引用问题 id）`)
       timeline(side, 'question', { questionId, question, to: peer }, sourceSession)
       const path = join(directory, 'answer.json')
       for (;;) {

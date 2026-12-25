@@ -197,13 +197,30 @@ async function snapshot(client, home, serverName) {
   const file = join(home, 'config.toml')
   const layer = read.layers?.find(layer => layer.name?.type === 'user' && pathIdentity(layer.name.file) === pathIdentity(file))
   if (!layer || typeof layer.version !== 'string') throw new Error('当前 Codex 未返回可校验版本的用户配置层，未修改配置')
-  return { file, version: layer.version, block: layer.config?.mcp_servers?.[serverName], effectiveBlock: read.config?.mcp_servers?.[serverName] }
+  return { file, version: layer.version, oldBlock: layer.config?.mcp_servers?.peerbridge, block: layer.config?.mcp_servers?.[serverName], effectiveBlock: read.config?.mcp_servers?.[serverName] }
 }
 
-async function edit(client, state, serverName, value) {
+// The version check covers both names in the same user-layer transaction.
+function migrationSource(state, location, directory, profile) {
+  if (location.serverName !== 'deepseek-peer' || !state.oldBlock) return
+  const old = registrationLocation({ codexHome: location.home, directory, serverName: 'peerbridge' })
+  const record = load(old.path)
+  const owned = validRecord(record) && record.serverName === old.serverName &&
+    record.codexHome && pathIdentity(record.codexHome) === pathIdentity(location.home) &&
+    record.profileDir && pathIdentity(record.profileDir) === pathIdentity(profile) &&
+    Object.hasOwn(record, 'previousBlock') && ownsTransport(state.oldBlock, record)
+  if (!owned && !legacy(state.oldBlock, state.file, old.serverName)) return
+  if (record?.active && alive(record)) throw new Error('旧版 peerbridge 仍在运行，请先停用旧版或重启 DSH')
+  return state.oldBlock
+}
+
+async function edit(client, state, serverName, value, migrate = false) {
   const written = await client.call('config/batchWrite', {
     filePath: state.file, expectedVersion: state.version,
-    edits: [{ keyPath: `mcp_servers.${serverName}`, mergeStrategy: 'replace', value }],
+    edits: [
+      { keyPath: `mcp_servers.${serverName}`, mergeStrategy: 'replace', value },
+      ...(migrate ? [{ keyPath: 'mcp_servers.peerbridge', mergeStrategy: 'replace', value: null }] : []),
+    ],
     reloadUserConfig: true,
   })
   if (written.status !== 'ok') throw new Error('Codex 未确认 MCP 配置更新成功')
@@ -263,7 +280,8 @@ export async function configureCodex({ profileDir, url, token, codexBin, codexHo
         if (state.block && previous.profileDir && pathIdentity(previous.profileDir) !== pathIdentity(profile) && !legacy(state.block, state.file, serverName)) {
           throw new Error('该 MCP 名称属于另一 DSH profile，未替换其目标；请设置不同的 mcpServerName')
         }
-        const block = { ...state.block }
+        const oldBlock = migrationSource(state, location, directory, profile)
+        const block = { ...(state.block ?? oldBlock) }
         for (const key of ['command', 'args', 'env', 'env_vars', 'cwd', 'bearer_token_env_var', 'env_http_headers', 'http_headers_helper', 'auth', 'oauth']) delete block[key]
         Object.assign(block, { url, http_headers: { ...block.http_headers, Authorization: `Bearer ${token}` }, enabled: block.enabled ?? true, tool_timeout_sec: block.tool_timeout_sec ?? 910 })
         // Save the recovery intent before the config write. A killed process
@@ -273,7 +291,7 @@ export async function configureCodex({ profileDir, url, token, codexBin, codexHo
           previousBlock: previous.previousBlock ?? state.block ?? null }
         save(location.path, record)
         try {
-          await edit(client, state, serverName, block)
+          await edit(client, state, serverName, block, !!oldBlock)
           save(location.path, { ...record, recoveryUrls: [], active: true, pending: false })
           return
         } catch (error) {

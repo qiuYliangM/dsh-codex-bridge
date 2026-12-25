@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0 — 2026-12-25
+
+The default Codex MCP registration is now `deepseek-peer`. DSH tools use the `codex_peer_` prefix. Update DSH scripts and any Codex policies tied to the previous server name. The package identity is unchanged.
+
 ## 0.7.2 — 2026-12-21
 
 Tool descriptions on both sides now guide agents to reuse an explicit model choice and ask only when needed. The host handles the selection dialog, with chat as a fallback.

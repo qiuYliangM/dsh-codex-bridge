@@ -55,7 +55,7 @@ export const inject = ['tools', 'webServer']
 export function apply(ctx) {
   return ctx.effect(() => {
     const tool = ctx.tools.register(defineTool({ name: 'unrelated_bridge_probe', description: 'Isolated coexistence test fixture', parameters: {}, output: { schema: { type: 'json' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] }, async execute() { return { ok: true } } }))
-    const route = ctx.webServer.register({ kind: 'exact', auth: 'anonymous', path: '/_bridge_coexist_probe', handler(_req, res) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ fixture: !!ctx.tools.get('unrelated_bridge_probe'), bridge: !!ctx.tools.get('peer_send'), models: !!ctx.tools.get('peer_models'), select: !!ctx.tools.get('peer_set_model') })) } })
+    const route = ctx.webServer.register({ kind: 'exact', auth: 'anonymous', path: '/_bridge_coexist_probe', handler(_req, res) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ fixture: !!ctx.tools.get('unrelated_bridge_probe'), bridge: !!ctx.tools.get('codex_peer_send'), models: !!ctx.tools.get('codex_peer_models'), select: !!ctx.tools.get('codex_peer_set_model') })) } })
     return () => { route(); tool() }
   })
 }
@@ -101,7 +101,7 @@ async function poll(check) {
 async function block() {
   return withCodex({ codexBin: codex, codexHome }, async client => {
     const value = await client.call('config/read', { includeLayers: true })
-    return value.layers.find(layer => layer.name.type === 'user').config?.mcp_servers?.peerbridge
+    return value.layers.find(layer => layer.name.type === 'user').config?.mcp_servers?.['deepseek-peer']
   })
 }
 try {
@@ -173,9 +173,9 @@ try {
   await adapter.archiveSession(created.sessionId, false)
   console.log('Real DSH: standard plugin-manager listing and gateway calls through MCP passed.')
   const native = await withCodex({ codexBin: codex, codexHome, timeoutMs: 60000 }, async rpc => {
-    const snapshot = await rpc.call('mcpServerStatus/list', { serverName: 'peerbridge' })
-    const server = snapshot.data.find(server => server.name === 'peerbridge')
-    assert.ok(server, 'Codex did not discover peerbridge')
+    const snapshot = await rpc.call('mcpServerStatus/list', { serverName: 'deepseek-peer' })
+    const server = snapshot.data.find(server => server.name === 'deepseek-peer')
+    assert.ok(server, 'Codex did not discover deepseek-peer')
     assert.equal(Object.keys(server.tools).length, 14)
     return { name: server.name, tools: Object.keys(server.tools) }
   })
@@ -208,7 +208,7 @@ try {
   assert.equal(await block(), undefined)
   const after = JSON.parse(readFileSync(join(env.DSH_HOME, 'profiles/web/package.json')))
   assert.equal(after.dependencies?.['peerbridge-dsh-plugin'], undefined)
-  const clean = await cleanupCodexRegistration({ codexBin: codex, codexHome, directory: env.PEERBRIDGE_HOME, profileDir: join(env.DSH_HOME, 'profiles/web'), apply: true })
+  const clean = await cleanupCodexRegistration({ serverName: 'deepseek-peer', codexBin: codex, codexHome, directory: env.PEERBRIDGE_HOME, profileDir: join(env.DSH_HOME, 'profiles/web'), apply: true })
   assert.equal(clean.status, 'cleaned')
   assert.equal(existsSync(clean.path), false)
   assert.equal(after.dependencies?.['bridge-coexist-fixture'] !== undefined, true)

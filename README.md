@@ -2,14 +2,14 @@
 
 只在 **DeepSeek Harness 安装一次**的标准插件，连接本机 Codex 与 DSH，提供双向消息、工程与会话管理，以及双向的会话模型和推理强度选择。启用时自动登记 Codex HTTP MCP，使用宿主运行时；无需第二个应用、常驻 Hub、全局 Node.js 或手工复制网关 token。
 
-原名 DSH Codex Bridge，来自 [Codex DeepSeek Bridge](https://github.com/qiuYliangM/codex-deepseek-bridge) 的插件分支。当前版本 **0.7.2**，包名继续使用 `peerbridge-dsh-plugin`，便于原插件升级；旧系统安装器不包含在本项目中。
+原名 DSH Codex Bridge，来自 [Codex DeepSeek Bridge](https://github.com/qiuYliangM/codex-deepseek-bridge) 的插件分支。当前版本 **0.8.0**，包名继续使用 `peerbridge-dsh-plugin`，便于原插件升级；旧系统安装器不包含在本项目中。
 
 ## 安装
 
 需要两个客户端安装在同一台机器、同一 OS 用户下，且 Codex CLI 可用。兼容 DSH `>=0.2.2-rc.4 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`、Node.js 22.19+ 的宿主。其他宿主版本会由安装器检查兼容性，不建议强制跳过。
 
 ```sh
-dsh plugin --profile desktop add github:qiuYliangM/dsh-codex-bridge#v0.7.2
+dsh plugin --profile desktop add github:qiuYliangM/dsh-codex-bridge#v0.8.0
 ```
 
 Web 版把 `desktop` 改成 `web`。此仓库根目录就是可安装的 bundle，没有安装期构建脚本。首次启用后重载 Codex 工具；宿主提示需要重启时重启 DSH。安装过程不发送模型消息。
@@ -17,9 +17,9 @@ Web 版把 `desktop` 改成 `web`。此仓库根目录就是可安装的 bundle�
 也可下载 [发布包](https://github.com/qiuYliangM/dsh-codex-bridge/releases)。DSH Desktop 0.31.7 启动时会误清理本地 `.tgz` 依赖，请先解压到长期保留的目录，再通过插件页或 CLI 安装目录：
 
 ```sh
-mkdir -p ~/.local/share/dsh-codex-bridge/0.7.2
-tar -xzf /path/to/peerbridge-dsh-plugin-0.7.2.tgz --strip-components=1 -C ~/.local/share/dsh-codex-bridge/0.7.2
-dsh plugin --profile desktop add ~/.local/share/dsh-codex-bridge/0.7.2
+mkdir -p ~/.local/share/dsh-codex-bridge/0.8.0
+tar -xzf /path/to/peerbridge-dsh-plugin-0.8.0.tgz --strip-components=1 -C ~/.local/share/dsh-codex-bridge/0.8.0
+dsh plugin --profile desktop add ~/.local/share/dsh-codex-bridge/0.8.0
 ```
 
 保留该目录，升级使用新版本目录。不要同时启用旧 stdio 桥与新 bundle；旧安装器拥有的标记 patch 会迁移。源代码和发布包均不包含两个客户端或账户凭据。
@@ -30,7 +30,11 @@ dsh plugin --profile desktop add ~/.local/share/dsh-codex-bridge/0.7.2
 
 从 0.7.2 起，两端的工具描述会提示 Agent 优先复用用户为当前任务或目标会话明确选择的可用模型。没有可用选择，或要求切换但未指定新模型时，先展示模型和服务商供用户选择。仅继承默认值不算用户选择。弹窗依赖宿主和 Agent 的支持，无法弹窗时提示在聊天中询问。
 
-两端均提供 14 个 `peer_*` 工具，`peer` 指对方客户端。已知目标时直接传入精确工程和会话：
+从 0.8.0 起，两端各提供 14 个工具。Codex 通过 MCP 服务 `deepseek-peer` 调用 DeepSeek Harness，工具名为 `peer_*`。DSH 调用 Codex 的工具名为 `codex_peer_*`，例如 `codex_peer_send`。以下表格使用 Codex 端的名称。
+
+升级后请刷新两端的工具列表，并将 DSH 自动化脚本中的 `peer_*` 改为 `codex_peer_*`。Codex 侧引用旧服务名的规则也需改用 `deepseek-peer`。自动配置只迁移能验证归属的旧连接。自定义服务名仍可使用，手动配置的用户可显式设置 `mcpServerName: peerbridge` 保留原路径。
+
+已知目标时直接传入精确工程和会话：
 
 ```json
 {"workspace":"对方 workspaceId 或精确绝对路径","session":"该工程下的 sessionId","text":"请检查当前工程"}
@@ -76,10 +80,10 @@ Codex 新建空会话可能不进入原生聊天列表。创建回执的 `create
 
 ### 在 DSH 中选择 Codex 模型
 
-1. 调用 `peer_models({})`，从返回的 `models` 中选择 `model` 和对应的 `supportedReasoningEfforts`。列表来自当前 Codex 客户端，不保证账号可以实际推理。
-2. 新建会话可用 `peer_create_session({ workspace, model, reasoningEffort })`。两个设置均可省略。新建时仅指定强度会使用目录中的默认模型。未命名的 Codex 空会话会获得自动标题，以便重连后找回。
-3. 修改已有会话可用 `peer_set_model({ workspace, session, model, reasoningEffort })`。至少提供一项设置。只指定模型时采用该模型推荐强度，只指定强度时使用已保存的模型，缺少记录时需同时指定模型。
-4. 用 `peer_sessions({ workspace })` 查看已保存的 `model` 和 `reasoningEffort`。设置只影响目标会话，不修改全局配置。已打开的客户端可能需要重新加载会话。检测到运行中或有排队消息时会拒绝修改。
+1. 调用 `codex_peer_models({})`，从返回的 `models` 中选择 `model` 和对应的 `supportedReasoningEfforts`。列表来自当前 Codex 客户端，不保证账号可以实际推理。
+2. 新建会话可用 `codex_peer_create_session({ workspace, model, reasoningEffort })`。两个设置均可省略。新建时仅指定强度会使用目录中的默认模型。未命名的 Codex 空会话会获得自动标题，以便重连后找回。
+3. 修改已有会话可用 `codex_peer_set_model({ workspace, session, model, reasoningEffort })`。至少提供一项设置。只指定模型时采用该模型推荐强度，只指定强度时使用已保存的模型，缺少记录时需同时指定模型。
+4. 用 `codex_peer_sessions({ workspace })` 查看已保存的 `model` 和 `reasoningEffort`。设置只影响目标会话，不修改全局配置。已打开的客户端可能需要重新加载会话。检测到运行中或有排队消息时会拒绝修改。
 
 ## 配置与共存
 
@@ -88,11 +92,11 @@ Codex 新建空会话可能不进入原生聊天列表。创建回执的 `create
 | 字段 | 默认值 | 用途 |
 | --- | --- | --- |
 | `autoConfigureCodex` | `true` | 自动登记自己的 Codex MCP |
-| `mcpServerName` | `peerbridge` | Codex 中的 MCP 名称与路由路径 |
+| `mcpServerName` | `deepseek-peer` | Codex 中的 MCP 名称与路由路径 |
 | `codexBin` | 自动检测 | 可用的 Codex 可执行文件 |
 | `codexHome` | 环境变量或 `~/.codex` | 目标 Codex 配置目录 |
 
-多个 DSH profile 共存时分别设置不同的 `mcpServerName`。同一 profile 的 `peer_*` 工具只能有一组；发现同名外部工具时应停用冲突插件，桥会拒绝覆盖。插件只操作自己拥有的 Codex 配置，保留其他 MCP 和用户策略。
+多个 DSH profile 共存时分别设置不同的 `mcpServerName`。同一 profile 的 `codex_peer_*` 工具只能有一组；发现同名外部工具时应停用冲突插件，桥会拒绝覆盖。插件只操作自己拥有的 Codex 配置，保留其他 MCP 和用户策略。
 
 本插件需要宿主的 `tools`、`webServer`、`connection`、`profileContext` 与 `loader` 服务，支持本机回环 HTTP；无 Web 服务的 headless/SDK profile、远程监听和 TLS 入口暂不支持。
 
@@ -118,6 +122,6 @@ npm run test:package
 
 测试使用隔离目录和模拟客户端；默认不访问日常聊天，不发送模型消息。可用 `PEERBRIDGE_TEST_CODEX_BIN=/path/to/codex npm test` 验证真实 Codex 配置和元数据。完整隔离 DSH 安装/停用/重装/卸载验证见 [测试说明](docs/testing.md)。
 
-产物 `dist/peerbridge-dsh-plugin-0.7.2.tgz` 与 `PLUGIN-SHA256SUMS`。运行时代码在 `src/`，依赖的 `ws` 源码和 MIT 许可证位于 `vendor/`。
+产物 `dist/peerbridge-dsh-plugin-0.8.0.tgz` 与 `PLUGIN-SHA256SUMS`。运行时代码在 `src/`，依赖的 `ws` 源码和 MIT 许可证位于 `vendor/`。
 
 [MIT](LICENSE) · [安全边界](SECURITY.md) · [审核记录](docs/review.md)

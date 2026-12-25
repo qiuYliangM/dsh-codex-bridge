@@ -7,7 +7,7 @@ export const inject = ['tools', 'webServer', 'connection', 'profileContext', 'lo
 
 export const Config = z.object({
   autoConfigureCodex: z.boolean().default(true),
-  mcpServerName: z.string().default('peerbridge'),
+  mcpServerName: z.string().default('deepseek-peer'),
   codexBin: z.string(),
   codexHome: z.string(),
 })
